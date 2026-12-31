@@ -12,10 +12,40 @@
   let preference;
   let initialized = false;
   let previousLocation = '';
+  let entryCampaignSent = false;
   let scheduled = false;
   let panel;
   let settings;
   try { preference = localStorage.getItem(preferenceKey); } catch { /* Storage disabled. */ }
+
+  // Only known organizations/platforms or anonymous company codes may be sent to GA4.
+  // Arbitrary URL parameters, names, emails and other identifiers are never passed through.
+  const campaignSources = new Set([
+    'daangn', 'toss', 'tossplace', 'tossbank', 'tosspayments', 'naver', 'naverwebtoon',
+    'kakao', 'daum', 'kakaopay', 'kakaomobility', 'kakaobank', 'kurly', 'oliveyoung',
+    'ohouse', 'musinsa', 'baemin', 'coupang', 'yogiyo', 'socar', 'ridi',
+    'myrealtrip', 'yeogi', 'nol', 'yanolja', 'ringle', 'postype', 'ajungdang',
+    'backpackr', 'tumblbug', 'idus', 'makestar', 'whitecube', 'channelio',
+    'healingpaper', 'gangnamunni', 'cdri', 'cj-enm', 'mnetplus', 'wisely',
+    'remember', 'wanted', 'saramin', 'jobkorea', 'linkedin', 'zighang',
+    'qa'
+  ]);
+
+  function readEntryCampaign() {
+    const params = new URLSearchParams(location.search);
+    const source = params.get('utm_source');
+    const medium = params.get('utm_medium');
+    const name = params.get('utm_campaign');
+    if (params.getAll('utm_source').length !== 1 ||
+        params.getAll('utm_medium').length !== 1 ||
+        params.getAll('utm_campaign').length !== 1) return {};
+    if (!source || (!campaignSources.has(source) && !/^company-[0-9]{3,6}$/.test(source))) return {};
+    if (medium !== 'application' || name !== 'pr_portfolio') return {};
+    return { campaign_source: source, campaign_medium: medium, campaign_name: name };
+  }
+
+  // Capture once before any SPA navigation; keep canonical URLs for page reports.
+  const entryCampaign = readEntryCampaign();
 
   function analyticsRoute() {
     const base = location.origin + '/portfolio/';
@@ -45,7 +75,9 @@
       page_location: route.url,
       page_title: route.title,
       page_referrer: previousLocation || referrerOrigin(),
+      ...(!entryCampaignSent ? entryCampaign : {}),
     });
+    entryCampaignSent = true;
     if (route.project) window.gtag('event', 'project_view', { project_id: route.project });
     previousLocation = route.url;
   }
@@ -77,6 +109,7 @@
         allow_ad_personalization_signals: false,
         cookie_prefix: prefix, cookie_path: '/portfolio', cookie_domain: 'none', cookie_expires: 7776000,
         page_location: route.url, page_title: route.title, page_referrer: referrerOrigin(),
+        ...entryCampaign,
       });
       const tag = document.createElement('script');
       tag.async = true;
